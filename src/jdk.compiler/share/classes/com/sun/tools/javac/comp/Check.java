@@ -168,7 +168,6 @@ public class Check {
         allowSealed = Feature.SEALED_CLASSES.allowedInSource(source);
         allowPrimitivePatterns = preview.isEnabled() && Feature.PRIMITIVE_PATTERNS.allowedInSource(source);
         allowValueClasses = preview.isEnabled() && Feature.VALUE_CLASSES.allowedInSource(source);
-        allowPrimitiveClasses = preview.isEnabled() && Feature.PRIMITIVE_CLASSES.allowedInSource(source);
     }
 
     /** Character for synthetic names
@@ -199,10 +198,6 @@ public class Check {
     /** Are value classes allowed
      */
     private final boolean allowValueClasses;
-
-    /** Are primitive classes allowed
-     */
-    private final boolean allowPrimitiveClasses;
 
     /** Whether to force suppression of deprecation and preview warnings.
      *  This happens when attributing import statements for JDK 9+.
@@ -3977,12 +3972,10 @@ public class Check {
      *  declaring class.
      */
     void checkPrimitiveClass(JCClassDecl tree) {
-        if (allowPrimitiveClasses) {
-            ClassSymbol c = tree.sym;
-            checkPrimitiveClassName(tree, c);
-            checkPrimitiveClassConstructor(tree, c);
-            checkPrimitiveClassFields(tree, c);
-        }
+        ClassSymbol c = tree.sym;
+        checkPrimitiveClassName(tree, c);
+        checkPrimitiveClassConstructor(tree, c);
+        checkPrimitiveClassFields(tree, c);
     }
 
     private void checkPrimitiveClassName(JCClassDecl tree, ClassSymbol c) {

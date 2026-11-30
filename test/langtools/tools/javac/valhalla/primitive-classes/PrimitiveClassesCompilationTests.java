@@ -231,7 +231,7 @@ class PrimitiveClassesCompilationTests extends CompilationTestCase {
                                 d.getMessage(Locale.ROOT)),
                         source);
             }
-            // the declaration rules are not checked: the preview error is the only error
+            // a primitive class that follows the rules gets only the preview error
             assertFail("compiler.err.preview.feature.disabled.plural",
                     d -> Assert.check(diags.errorKeys().equals(List.of("compiler.err.preview.feature.disabled.plural")),
                             diags.toString()),
