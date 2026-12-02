@@ -173,8 +173,8 @@ class PrimitiveClassesCompilationTests extends CompilationTestCase {
         dir = assertOK(true,
                 """
                 class Outer {
-                    primitive class inner {
-                        public inner() {}
+                    primitive class nested {
+                        public nested() {}
                     }
                     class Inner {
                         primitive class deep {
@@ -188,7 +188,7 @@ class PrimitiveClassesCompilationTests extends CompilationTestCase {
                     }
                 }
                 """);
-        for (String name : List.of("Outer$inner.class", "Outer$Inner$deep.class", "Outer$1local.class")) {
+        for (String name : List.of("Outer$nested.class", "Outer$Inner$deep.class", "Outer$1local.class")) {
             cm = parse(dir, name);
             Assert.check((cm.flags().flagsMask() & ClassFile.ACC_IDENTITY) == 0, name + ": a primitive class is not an identity class");
             Assert.check((cm.flags().flagsMask() & ClassFile.ACC_FINAL) != 0, name + ": a primitive class is implicitly final");
@@ -206,7 +206,8 @@ class PrimitiveClassesCompilationTests extends CompilationTestCase {
                             name + ": the constructor takes an enclosing instance: " + method.methodType());
                 }
             }
-        }    }
+        }
+    }
 
     @Test
     void testPreviewDisabled() {
