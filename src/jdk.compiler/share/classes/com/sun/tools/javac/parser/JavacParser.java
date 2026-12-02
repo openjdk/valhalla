@@ -982,7 +982,7 @@ public class JavacParser implements Parser {
     public JCPattern parsePattern(int pos, JCModifiers mods, JCExpression parsedType,
                                   boolean allowVar, boolean checkGuard) {
         JCPattern pattern;
-        mods = mods != null ? mods : optFinal(0);
+        mods = mods != null ? mods : optFinalOrNullable(0);
         JCExpression e;
         if (token.kind == UNDERSCORE && parsedType == null) {
             if (!allowVar && Feature.UNNAMED_VARIABLES.allowedInSource(source)){
@@ -1252,7 +1252,7 @@ public class JavacParser implements Parser {
                     pattern = parsePattern(token.pos, null, null, false, false);
                 } else {
                     int patternPos = token.pos;
-                    JCModifiers mods = optFinal(0);
+                    JCModifiers mods = optFinalOrNullable(0);
                     int typePos = token.pos;
                     JCExpression type = unannotatedType(false);
                     if (token.kind == IDENTIFIER) {
@@ -1264,7 +1264,7 @@ public class JavacParser implements Parser {
                         checkSourceLevel(token.pos, Feature.UNNAMED_VARIABLES);
                         pattern = parsePattern(patternPos, mods, type, false, false);
                     } else {
-                        checkNoMods(typePos, mods.flags & ~Flags.DEPRECATED);
+                        checkNoMods(typePos, mods.flags & ~Flags.DEPRECATED & ~Flags.NULLABLE);
                         if (mods.annotations.nonEmpty()) {
                             List<JCAnnotation> typeAnnos =
                                     mods.annotations
@@ -1460,6 +1460,10 @@ public class JavacParser implements Parser {
                     case CAST:
                        accept(LPAREN);
                        selectTypeMode();
+                       if (isNullableModifier()) {
+                           // nullable cast!
+                           nextToken();
+                       }
                        t = parseIntersectionType(pos, parseType());
                        accept(RPAREN);
                        selectExprMode();
@@ -2044,7 +2048,10 @@ public class JavacParser implements Parser {
                 case ASSERT:
                 case ENUM:
                 case IDENTIFIER:
-                    if (peekToken(lookahead, LAX_IDENTIFIER)) {
+                    if (isNullableModifier(lookahead)) {
+                        // ignore and keep going (could be either cast or explicit lambda)
+                        break;
+                    } else if (peekToken(lookahead, LAX_IDENTIFIER)) {
                         // Identifier, Identifier/'_'/'assert'/'enum' -> explicit lambda
                         return ParensResult.EXPLICIT_LAMBDA;
                     } else if (peekToken(lookahead, RPAREN, ARROW)) {
@@ -2908,6 +2915,10 @@ public class JavacParser implements Parser {
         }
     }
 
+    Predicate<TokenKind> NULLABLE_CONT = t -> t == IDENTIFIER || t == FINAL ||
+           t == BOOLEAN || t == CHAR || t == BYTE || t == SHORT || t == INT ||
+           t == FLOAT || t == LONG || t == DOUBLE || t == MONKEYS_AT;
+
     /**This method parses a statement appearing inside a block.
      */
     List<JCStatement> blockStatement() {
@@ -3013,6 +3024,13 @@ public class JavacParser implements Parser {
                     log.error(token.pos, Errors.SealedOrNonSealedLocalClassesNotAllowed);
                     nextToken();
                     return List.of(classOrRecordOrInterfaceOrEnumDeclaration(modifiersOpt(), token.docComment()));
+                } else if (token.name() == names.nullable && allowPrimitiveClasses) {
+                    if (peekToken(NULLABLE_CONT)) {
+                        dc = token.docComment();
+                        JCModifiers mods = modifiersOpt();
+                        JCExpression t = parseType(false);
+                        return localVariableDeclarations(mods, t, dc);
+                    }
                 }
             }
         }
@@ -3256,7 +3274,7 @@ public class JavacParser implements Parser {
         int pos = token.pos;
         accept(CATCH);
         accept(LPAREN);
-        JCModifiers mods = optFinal(Flags.PARAMETER);
+        JCModifiers mods = optFinalOrNullable(Flags.PARAMETER);
         List<JCExpression> catchTypes = catchTypes();
         JCExpression paramType = catchTypes.size() > 1 ?
                 toP(F.at(catchTypes.head.getStartPosition()).TypeUnion(catchTypes)) :
@@ -3385,7 +3403,7 @@ public class JavacParser implements Parser {
             nextToken();
             label = toP(F.at(patternPos).DefaultCaseLabel());
         } else {
-            JCModifiers mods = optFinal(0);
+            JCModifiers mods = optFinalOrNullable(0);
             boolean pattern = mods.flags != 0 || mods.annotations.nonEmpty() ||
                               analyzePattern(0) == PatternResult.PATTERN;
             if (pattern) {
@@ -3428,7 +3446,11 @@ public class JavacParser implements Parser {
                 case BYTE: case SHORT: case INT: case LONG: case FLOAT:
                 case DOUBLE: case BOOLEAN: case CHAR: case VOID:
                 case ASSERT, ENUM, IDENTIFIER:
-                    if (typeDepth == 0 && peekToken(lookahead, LAX_IDENTIFIER)) {
+                    if (isNullableModifier(lookahead) &&
+                            peekToken(lookahead, NULLABLE_CONT) &&
+                            parenDepth > 0) {
+                        return PatternResult.PATTERN;
+                    } else if (typeDepth == 0 && peekToken(lookahead, LAX_IDENTIFIER)) {
                         if (parenDepth == 0) {
                             return PatternResult.PATTERN;
                         } else {
@@ -3532,13 +3554,14 @@ public class JavacParser implements Parser {
     }
 
     /** ForInit = StatementExpression MoreStatementExpressions
-     *           |  { FINAL | '@' Annotation } Type VariableDeclarators
+     *           |  { NULLABLE | FINAL | '@' Annotation } Type VariableDeclarators
      */
     List<JCStatement> forInit() {
         ListBuffer<JCStatement> stats = new ListBuffer<>();
         int pos = token.pos;
-        if (token.kind == FINAL || token.kind == MONKEYS_AT) {
-            return variableDeclarators(optFinal(0), parseType(true), stats, true).toList();
+        JCModifiers mods = optFinalOrNullable(0);
+        if (mods.flags != 0 || mods.annotations.nonEmpty()) {
+            return variableDeclarators(mods, parseType(true), stats, true).toList();
         } else {
             JCExpression t = term(EXPR | TYPE);
             if (wasTypeMode() && LAX_IDENTIFIER.test(token.kind)) {
@@ -3647,6 +3670,11 @@ public class JavacParser implements Parser {
                 if (isPrimitiveModifier()) {
                     checkSourceLevel(Feature.PRIMITIVE_CLASSES);
                     flag = Flags.PRIMITIVE_CLASS;
+                    break;
+                }
+                if (isNullableModifier()) {
+                    checkSourceLevel(Feature.PRIMITIVE_CLASSES);
+                    flag = Flags.NULLABLE;
                     break;
                 }
                 break loop;
@@ -3944,6 +3972,13 @@ public class JavacParser implements Parser {
                 log.warning(DiagnosticFlag.SYNTAX, pos, Warnings.RestrictedTypeNotAllowedPreview(name, Source.JDK15));
             }
         }
+        if (name == names.nullable) {
+            if (allowPrimitiveClasses) {
+                return Source.DEFAULT;
+            } else if (shouldWarn) {
+                log.warning(pos, Warnings.RestrictedTypeNotAllowedPreview(name, Source.DEFAULT));
+            }
+        }
         return null;
     }
 
@@ -4036,14 +4071,14 @@ public class JavacParser implements Parser {
      *           | Expression
      */
     protected JCTree resource() {
-        if (token.kind == FINAL || token.kind == MONKEYS_AT) {
-            JCModifiers mods = optFinal(0);
+        JCModifiers mods = optFinalOrNullable(0);
+        if (mods.flags != 0 || mods.annotations.nonEmpty()) {
             JCExpression t = parseType(true);
             return variableDeclaratorRest(token.pos, mods, t, identOrUnderscore(), true, null, true, false);
         }
         JCExpression t = term(EXPR | TYPE);
         if (wasTypeMode() && LAX_IDENTIFIER.test(token.kind)) {
-            JCModifiers mods = F.Modifiers(0);
+            mods = F.Modifiers(0);
             return variableDeclaratorRest(token.pos, mods, t, identOrUnderscore(), true, null, true, false);
         } else {
             checkSourceLevel(Feature.EFFECTIVELY_FINAL_VARIABLES_IN_TRY_WITH_RESOURCES);
@@ -5058,6 +5093,16 @@ public class JavacParser implements Parser {
         return isValueOrPrimitiveClassStart(names.primitive);
     }
 
+    protected boolean isNullableModifier() {
+        return isNullableModifier(0);
+    }
+
+    protected boolean isNullableModifier(int pos) {
+        return allowPrimitiveClasses &&
+                S.token(pos) instanceof NamedToken named &&
+                named.name == names.nullable;
+    }
+
     /**
      * Is the current token declaring a `value` or a `primitive` class
      */
@@ -5416,9 +5461,13 @@ public class JavacParser implements Parser {
         return params.toList();
     }
 
-    JCModifiers optFinal(long flags) {
-        JCModifiers mods = modifiersOpt();
-        checkNoMods(mods.flags & ~(Flags.FINAL | Flags.DEPRECATED));
+    JCModifiers optFinalOrNullable(long flags) {
+        // don't consume modifier tokens if nullable is not in a modifier position!
+        JCModifiers mods = isNullableModifier() && !peekToken(NULLABLE_CONT) ?
+                F.at(Position.NOPOS).Modifiers(0) :
+                modifiersOpt();
+
+        checkNoMods(mods.flags & ~(Flags.FINAL | Flags.DEPRECATED | Flags.NULLABLE));
         mods.flags |= flags;
         return mods;
     }
@@ -5494,8 +5543,8 @@ public class JavacParser implements Parser {
         }
     }
 
-    /** FormalParameter = { FINAL | '@' Annotation } Type VariableDeclaratorId
-     *  LastFormalParameter = { FINAL | '@' Annotation } Type '...' Ident | FormalParameter
+    /** FormalParameter = { NULLABLE | FINAL | '@' Annotation } Type VariableDeclaratorId
+     *  LastFormalParameter = { NULLABLE | FINAL | '@' Annotation } Type '...' Ident | FormalParameter
      */
     protected JCVariableDecl formalParameter(boolean lambdaParameter, boolean recordComponent) {
         JCModifiers mods;
@@ -5509,7 +5558,7 @@ public class JavacParser implements Parser {
              */
             mods.flags &= ~Flags.DEPRECATED;
         } else {
-            mods = optFinal(Flags.PARAMETER | (lambdaParameter ? Flags.LAMBDA_PARAMETER : 0));
+            mods = optFinalOrNullable(Flags.PARAMETER | (lambdaParameter ? Flags.LAMBDA_PARAMETER : 0));
         }
         if (recordComponent && mods.flags != 0) {
             log.error(mods.pos, Errors.RecordCantDeclareFieldModifiers);

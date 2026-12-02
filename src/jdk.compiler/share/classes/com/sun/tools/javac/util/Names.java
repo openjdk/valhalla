@@ -235,6 +235,7 @@ public class Names {
 
     // primitive classes
     public final Name primitive;
+    public final Name nullable;
 
     // pattern switches
     public final Name typeSwitch;
@@ -433,7 +434,7 @@ public class Names {
 
         // primitive classes
         primitive = fromString("primitive");
-
+        nullable = fromString("nullable");
 
         // pattern switches
         typeSwitch = fromString("typeSwitch");
