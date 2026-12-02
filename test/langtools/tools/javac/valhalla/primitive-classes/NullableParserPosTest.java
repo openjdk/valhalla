@@ -174,6 +174,13 @@ public class NullableParserPosTest extends ComboInstance<NullableParserPosTest> 
                     O o = (nullable String & Integer)expr;
                 }
 
+                void m_array() {
+                    o = new nullable String[1];
+                    o = new nullable @TA String[1];
+                    o = new nullable int[] { 1 };
+                    o = new nullable @TA int[] { 1 };
+                }
+
                 interface I_def {
                     default #{NULL} String m() { }
                     #{NULL} default String n() { }

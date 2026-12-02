@@ -2600,6 +2600,12 @@ public class JavacParser implements Parser {
     /** Creator = [Annotations] Qualident [TypeArguments] ( ArrayCreatorRest | ClassCreatorRest )
      */
     JCExpression creator(int newpos, List<JCExpression> typeArgs) {
+        int nullablePos = -1;
+        if (isNullableModifier(0, true)) {
+            checkSourceLevel(Feature.NULLABLE_DECLS);
+            nullablePos = newpos;
+            nextToken();
+        }
         List<JCAnnotation> newAnnotations = typeAnnotationsOpt();
 
         switch (token.kind) {
@@ -2674,6 +2680,9 @@ public class JavacParser implements Parser {
             if (newAnnotations.nonEmpty()) {
                 t = insertAnnotationsToMostInner(t, newAnnotations, false);
             }
+            if (nullablePos != -1) {
+                syntaxError(nullablePos, Errors.NullableNotAllowedHere);
+            }
             return classCreatorRest(newpos, null, typeArgs, t);
         } else {
             setErrorEndPos(token.pos);
@@ -2686,6 +2695,12 @@ public class JavacParser implements Parser {
     /** InnerCreator = [Annotations] Ident [TypeArguments] ClassCreatorRest
      */
     JCExpression innerCreator(int newpos, List<JCExpression> typeArgs, JCExpression encl) {
+        if (isNullableModifier(0, true)) {
+            checkSourceLevel(Feature.NULLABLE_DECLS);
+            // error recovery
+            syntaxError(newpos, Errors.NullableNotAllowedHere);
+            nextToken();
+        }
         List<JCAnnotation> newAnnotations = typeAnnotationsOpt();
 
         JCExpression t = toP(F.at(token.pos).Ident(ident()));
@@ -5107,10 +5122,14 @@ public class JavacParser implements Parser {
     }
 
     protected boolean isNullableModifier(int pos) {
+        return isNullableModifier(pos, false);
+    }
+
+    protected boolean isNullableModifier(int pos, boolean allowParens) {
         return S.token(pos) instanceof NamedToken named &&
                 named.name == names.nullable &&
                 peekToken(pos, NULLABLE_CONT) &&
-                !peekToken(pos + 1, LPAREN);
+                (allowParens || !peekToken(pos + 1, LPAREN));
     }
 
     /**

@@ -131,6 +131,11 @@ public class NullableParserNegTest extends ComboInstance<NullableParserNegTest> 
                 #{NULL} enum E1 { }
 
                 #{NULL} @interface A1 { }
+
+                void newClass() {
+                    new nullable Foo();
+                    outer.new nullable Foo();
+                }
             }
             """;
 
@@ -154,7 +159,7 @@ public class NullableParserNegTest extends ComboInstance<NullableParserNegTest> 
 
         Set<String> expectedErrors = new HashSet<>();
         expectedErrors.add("compiler.err.nullable.not.allowed.here");
-        if (res.diagnosticsForKey("compiler.err.nullable.not.allowed.here").size() != 5) {
+        if (res.diagnosticsForKey("compiler.err.nullable.not.allowed.here").size() != 7) {
             failed = true;
         }
         if (!sk.previewEnabled) {
