@@ -222,6 +222,8 @@ compiler.warn.restricted.method
 compiler.misc.feature.value.classes
 # Primitive classes
 compiler.misc.feature.primitive.classes
+compiler.err.nullable.not.allowed.here
+compiler.misc.feature.nullable.decls
 
 # Pending removal
 compiler.note.implicit.annotation.processing

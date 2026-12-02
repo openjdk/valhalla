@@ -306,6 +306,7 @@ public enum Source {
         CAPTURE_MREF_RETURN_TYPE(JDK26),
         VALUE_CLASSES(DEFAULT, Fragments.FeatureValueClasses, DiagKind.PLURAL),
         PRIMITIVE_CLASSES(DEFAULT, Fragments.FeaturePrimitiveClasses, DiagKind.PLURAL),
+        NULLABLE_DECLS(DEFAULT, Fragments.FeatureNullableDecls, DiagKind.PLURAL),
         ;
 
         enum DiagKind {

@@ -2915,10 +2915,6 @@ public class JavacParser implements Parser {
         }
     }
 
-    Predicate<TokenKind> NULLABLE_CONT = t -> t == IDENTIFIER || t == FINAL ||
-           t == BOOLEAN || t == CHAR || t == BYTE || t == SHORT || t == INT ||
-           t == FLOAT || t == LONG || t == DOUBLE || t == MONKEYS_AT;
-
     /**This method parses a statement appearing inside a block.
      */
     List<JCStatement> blockStatement() {
@@ -3024,10 +3020,12 @@ public class JavacParser implements Parser {
                     log.error(token.pos, Errors.SealedOrNonSealedLocalClassesNotAllowed);
                     nextToken();
                     return List.of(classOrRecordOrInterfaceOrEnumDeclaration(modifiersOpt(), token.docComment()));
-                } else if (token.name() == names.nullable && allowPrimitiveClasses) {
-                    if (peekToken(NULLABLE_CONT)) {
-                        dc = token.docComment();
-                        JCModifiers mods = modifiersOpt();
+                } else if (isNullableModifier()) {
+                    dc = token.docComment();
+                    JCModifiers mods = modifiersOpt();
+                    if (isDeclaration()) {
+                        return List.of(classOrRecordOrInterfaceOrEnumDeclaration(mods, dc));
+                    } else {
                         JCExpression t = parseType(false);
                         return localVariableDeclarations(mods, t, dc);
                     }
@@ -3446,9 +3444,7 @@ public class JavacParser implements Parser {
                 case BYTE: case SHORT: case INT: case LONG: case FLOAT:
                 case DOUBLE: case BOOLEAN: case CHAR: case VOID:
                 case ASSERT, ENUM, IDENTIFIER:
-                    if (isNullableModifier(lookahead) &&
-                            peekToken(lookahead, NULLABLE_CONT) &&
-                            parenDepth > 0) {
+                    if (isNullableModifier(lookahead) && parenDepth > 0) {
                         return PatternResult.PATTERN;
                     } else if (typeDepth == 0 && peekToken(lookahead, LAX_IDENTIFIER)) {
                         if (parenDepth == 0) {
@@ -3560,7 +3556,8 @@ public class JavacParser implements Parser {
         ListBuffer<JCStatement> stats = new ListBuffer<>();
         int pos = token.pos;
         JCModifiers mods = optFinalOrNullable(0);
-        if (mods.flags != 0 || mods.annotations.nonEmpty()) {
+        if ((mods.flags & (Flags.FINAL | Flags.NULLABLE)) != 0 ||
+                mods.annotations.nonEmpty()) { // no deprecated!
             return variableDeclarators(mods, parseType(true), stats, true).toList();
         } else {
             JCExpression t = term(EXPR | TYPE);
@@ -3673,7 +3670,7 @@ public class JavacParser implements Parser {
                     break;
                 }
                 if (isNullableModifier()) {
-                    checkSourceLevel(Feature.PRIMITIVE_CLASSES);
+                    checkSourceLevel(Feature.NULLABLE_DECLS);
                     flag = Flags.NULLABLE;
                     break;
                 }
@@ -4072,7 +4069,8 @@ public class JavacParser implements Parser {
      */
     protected JCTree resource() {
         JCModifiers mods = optFinalOrNullable(0);
-        if (mods.flags != 0 || mods.annotations.nonEmpty()) {
+        if ((mods.flags & (Flags.FINAL | Flags.NULLABLE)) != 0 ||
+                mods.annotations.nonEmpty()) {
             JCExpression t = parseType(true);
             return variableDeclaratorRest(token.pos, mods, t, identOrUnderscore(), true, null, true, false);
         }
@@ -4428,6 +4426,9 @@ public class JavacParser implements Parser {
      *  @param dc       The documentation comment for the class, or null.
      */
     protected JCStatement classOrRecordOrInterfaceOrEnumDeclaration(JCModifiers mods, Comment dc) {
+        if ((mods.flags & Flags.NULLABLE) != 0) {
+            syntaxError(token.pos, Errors.NullableNotAllowedHere);
+        }
         if (token.kind == CLASS) {
             return classDeclaration(mods, dc);
         } if (isRecordStart()) {
@@ -5093,14 +5094,23 @@ public class JavacParser implements Parser {
         return isValueOrPrimitiveClassStart(names.primitive);
     }
 
+    Predicate<TokenKind> NULLABLE_CONT = t -> t == IDENTIFIER || t == FINAL ||
+            t == BOOLEAN || t == CHAR || t == BYTE || t == SHORT || t == INT ||
+            t == FLOAT || t == LONG || t == DOUBLE || t == VOID || t == MONKEYS_AT ||
+            t == PRIVATE || t == PROTECTED || t == PUBLIC || t == STATIC ||
+            t == TRANSIENT || t == ABSTRACT || t == NATIVE || t == VOLATILE ||
+            t == TokenKind.SYNCHRONIZED || t == STRICTFP ||
+            t == ENUM || t == CLASS || t == INTERFACE || t == DEFAULT;
+
     protected boolean isNullableModifier() {
         return isNullableModifier(0);
     }
 
     protected boolean isNullableModifier(int pos) {
-        return allowPrimitiveClasses &&
-                S.token(pos) instanceof NamedToken named &&
-                named.name == names.nullable;
+        return S.token(pos) instanceof NamedToken named &&
+                named.name == names.nullable &&
+                peekToken(pos, NULLABLE_CONT) &&
+                !peekToken(pos + 1, LPAREN);
     }
 
     /**
@@ -5463,10 +5473,7 @@ public class JavacParser implements Parser {
 
     JCModifiers optFinalOrNullable(long flags) {
         // don't consume modifier tokens if nullable is not in a modifier position!
-        JCModifiers mods = isNullableModifier() && !peekToken(NULLABLE_CONT) ?
-                F.at(Position.NOPOS).Modifiers(0) :
-                modifiersOpt();
-
+        JCModifiers mods = modifiersOpt();
         checkNoMods(mods.flags & ~(Flags.FINAL | Flags.DEPRECATED | Flags.NULLABLE));
         mods.flags |= flags;
         return mods;
