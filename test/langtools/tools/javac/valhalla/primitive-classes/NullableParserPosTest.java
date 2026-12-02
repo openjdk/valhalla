@@ -147,7 +147,7 @@ public class NullableParserPosTest extends ComboInstance<NullableParserPosTest> 
                 }
 
                 void m_try() {
-                    try (#{NULL} Foo ac = null) { }
+                    try (#{NULL} Foo ac = null) { } catch (#{NULL} E e) { }
                 }
 
                 void m_lambda_param() {
