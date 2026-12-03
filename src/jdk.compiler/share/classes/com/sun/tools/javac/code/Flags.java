@@ -286,6 +286,11 @@ public class Flags {
     @Use({FlagTarget.CLASS})
     public static final long ACYCLIC_ANN      = 1L<<35;
 
+    /** Flag for method and var symbols to indicate a nullable declaration.
+     */
+    @Use({FlagTarget.VARIABLE, FlagTarget.METHOD})
+    public static final long NULLABLE         = 1L<<35;
+
     /** Flag that marks a generated default constructor.
      */
     @Use({FlagTarget.METHOD})
