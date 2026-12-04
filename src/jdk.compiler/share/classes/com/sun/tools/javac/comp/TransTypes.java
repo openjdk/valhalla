@@ -492,7 +492,7 @@ public class TransTypes extends TreeTranslator {
         boolean prevNullCheckedReturns = nullCheckedReturns;
         try {
             returnType = erasure(tree.type).getReturnType();
-            nullCheckedReturns = tree.sym.type.getReturnType().isPrimitiveClass();
+            nullCheckedReturns = isNullChecked(tree);
             tree.restype = translate(tree.restype, null);
             tree.typarams = List.nil();
             tree.params = translateVarDefs(tree.params);
@@ -514,7 +514,7 @@ public class TransTypes extends TreeTranslator {
     }
 
     public void visitVarDef(JCVariableDecl tree) {
-        boolean nullChecked = tree.init != null && isNullCheckedLocalVarOrParam(tree.sym) && !isNonNull(tree.init);
+        boolean nullChecked = tree.init != null && isNullChecked(tree) && !isNonNull(tree.init);
         tree.vartype = translate(tree.vartype, null);
         tree.init = translate(tree.init, tree.sym.erasure(types));
         if (nullChecked) {
@@ -560,9 +560,7 @@ public class TransTypes extends TreeTranslator {
         boolean prevNullCheckedReturns = nullCheckedReturns;
         try {
             returnType = erasure(tree.getDescriptorType(types)).getReturnType();
-            // The result is checked only if the functional interface method is declared to
-            // return a primitive class type
-            nullCheckedReturns = types.findDescriptorSymbol(tree.type.tsym).type.getReturnType().isPrimitiveClass();
+            nullCheckedReturns = isNullChecked(tree);
             boolean nullCheckBody = nullCheckedReturns &&
                     tree.getBodyKind() == JCLambda.BodyKind.EXPRESSION &&
                     !isNonNull((JCExpression) tree.body);
@@ -689,8 +687,7 @@ public class TransTypes extends TreeTranslator {
 
     // is the result of this method reference null-checked?
     boolean needsResultNullCheck(JCMemberReference tree) {
-        return tree.getMode() == ReferenceMode.INVOKE &&
-                types.findDescriptorSymbol(tree.type.tsym).type.getReturnType().isPrimitiveClass();
+        return tree.getMode() == ReferenceMode.INVOKE && isNullChecked(tree);
     }
 
     /**
@@ -1065,7 +1062,7 @@ public class TransTypes extends TreeTranslator {
     }
 
     public void visitAssign(JCAssign tree) {
-        boolean nullCheck = isNullCheckedLocalVarOrParam(TreeInfo.symbol(tree.lhs)) && !isNonNull(tree.rhs);
+        boolean nullCheck = isNullChecked(tree.lhs) && !isNonNull(tree.rhs);
         tree.lhs = translate(tree.lhs, null);
         tree.rhs = translate(tree.rhs, erasure(tree.lhs.type));
         if (nullCheck) {
@@ -1106,7 +1103,7 @@ public class TransTypes extends TreeTranslator {
 
     public void visitTypeCast(JCTypeCast tree) {
         // a cast to a primitive class type checks its value, like a store to a variable of that type
-        boolean nullCheck = tree.clazz.type.isPrimitiveClass() && !isNonNull(tree.expr);
+        boolean nullCheck = isNullChecked(tree) && !isNonNull(tree.expr);
         tree.clazz = translate(tree.clazz, null);
         Type originalTarget = tree.type;
         tree.type = erasure(tree.type);
@@ -1228,9 +1225,24 @@ public class TransTypes extends TreeTranslator {
         return types.erasure(t);
     }
 
-    // is this a local variable or a parameter of a primitive class type?
-    boolean isNullCheckedLocalVarOrParam(Symbol sym) {
-        return sym != null && sym.kind == VAR && sym.owner.kind != TYP && sym.type.isPrimitiveClass();
+    /** Are the values that go through this tree null-checked? These are the values stored
+     *  into a local variable or parameter (the tree declares or uses it), returned by a
+     *  method, returned by a lambda or method reference whose functional interface method is
+     *  declared to return a primitive class type (not T), or cast.
+     */
+    boolean isNullChecked(JCTree tree) {
+        tree = TreeInfo.skipParens(tree);
+        Type type = switch (tree.getTag()) {
+            case VARDEF, IDENT, SELECT -> {
+                Symbol sym = tree.hasTag(Tag.VARDEF) ? ((JCVariableDecl) tree).sym : TreeInfo.symbol(tree);
+                yield sym != null && sym.kind == VAR && sym.owner.kind != TYP ? sym.type : null;
+            }
+            case METHODDEF -> ((JCMethodDecl) tree).sym.type.getReturnType();
+            case LAMBDA, REFERENCE -> types.findDescriptorSymbol(tree.type.tsym).type.getReturnType();
+            case TYPECAST -> ((JCTypeCast) tree).clazz.type;
+            default -> null;
+        };
+        return type != null && type.isPrimitiveClass();
     }
 
     /** Is the value of this (untranslated) expression known to be non-null, even under
@@ -1248,7 +1260,7 @@ public class TransTypes extends TreeTranslator {
                 Symbol sym = TreeInfo.symbol(tree);
                 // a pattern binding is stored by TransPatterns, unchecked
                 return name == names._this ||
-                        (isNullCheckedLocalVarOrParam(sym) && (sym.flags() & MATCH_BINDING) == 0);
+                        (isNullChecked(tree) && (sym.flags() & MATCH_BINDING) == 0);
             }
             case CONDEXPR: {
                 JCConditional cond = (JCConditional) tree;
@@ -1256,12 +1268,12 @@ public class TransTypes extends TreeTranslator {
             }
             case ASSIGN: {
                 JCAssign assign = (JCAssign) tree;
-                return isNullCheckedLocalVarOrParam(TreeInfo.symbol(assign.lhs)) || isNonNull(assign.rhs);
+                return isNullChecked(assign.lhs) || isNonNull(assign.rhs);
             }
             case TYPECAST: {
                 // a cast to a primitive class type checks its value (visitTypeCast)
                 JCTypeCast cast = (JCTypeCast) tree;
-                return cast.clazz.type.isPrimitiveClass() || isNonNull(cast.expr);
+                return isNullChecked(cast) || isNonNull(cast.expr);
             }
             default:
                 return false;
@@ -1273,7 +1285,7 @@ public class TransTypes extends TreeTranslator {
     private List<JCStatement> nullCheckedParams(List<JCVariableDecl> params) {
         ListBuffer<JCStatement> nullChecks = new ListBuffer<>();
         for (JCVariableDecl param : params) {
-            if (param.sym.type.isPrimitiveClass()) {
+            if (isNullChecked(param)) {
                 nullChecks.append(nullCheckStat(param));
             }
         }
