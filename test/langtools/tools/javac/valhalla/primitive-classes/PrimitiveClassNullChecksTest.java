@@ -58,6 +58,10 @@ public class PrimitiveClassNullChecksTest {
         primitiveclass make();
     }
 
+    interface Converter {
+        primitiveclass convert(primitiveclass p);
+    }
+
     static class Holder {
         Holder(primitiveclass p) {}
     }
@@ -73,6 +77,10 @@ public class PrimitiveClassNullChecksTest {
     <T> void generic(T t) {}
 
     void takesObject(Object o) {}
+
+    primitiveclass fromObject(Object o) {
+        return new primitiveclass();
+    }
 
     primitiveclass ret(List<primitiveclass> l) {
         return l.get(0);
@@ -161,8 +169,13 @@ public class PrimitiveClassNullChecksTest {
         assertNPE("lambda$", () -> implicitParam.accept(null));
         BiFunction<primitiveclass, primitiveclass, String> explicitParams = (primitiveclass p1, primitiveclass p2) -> "";
         assertNPE("lambda$", () -> explicitParams.apply(new primitiveclass(), null));
+        // method references leave their parameters to the referenced method
         Consumer<primitiveclass> methodRef = this::takesObject;
         methodRef.accept(null);
+        Converter convertedMethodRef = this::fromObject;
+        convertedMethodRef.convert(null); // no NPE the referred method accepts Object
+        Converter retParamRef = this::retParam;
+        assertNPE("retParam", () -> retParamRef.convert(null)); // the referred method checks its parameter
 
         assertNPE("ret", () -> ret(NULLS));
         ret(NON_NULLS);
