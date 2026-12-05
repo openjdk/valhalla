@@ -4010,20 +4010,16 @@ public class Check {
             if (field.type.isErroneous()) {
                 continue;
             }
-            if (!field.type.isPrimitive() && !isPrimitiveClass(field.type)) {
+            if (!field.type.isPrimitive() && !field.type.isPrimitiveClass()) {
                 JCVariableDecl decl = (JCVariableDecl) TreeInfo.declarationFor(field, tree);
                 log.error(decl.vartype != null ? decl.vartype.pos() : decl.pos(),
                         Errors.IllegalPrimitiveClassFieldType(field.type));
-            } else if (isPrimitiveClass(field.type) && leadsTo(field.type.tsym, c, new HashSet<>())) {
+            } else if (field.type.isPrimitiveClass() && leadsTo(field.type.tsym, c, new HashSet<>())) {
                 log.error(TreeInfo.declarationFor(field, tree).pos(), Errors.CyclicPrimitiveClassMembership(c));
             }
         }
     }
     // where
-        private boolean isPrimitiveClass(Type t) {
-            return t.hasTag(CLASS) && (t.tsym.flags() & PRIMITIVE_CLASS) != 0;
-        }
-
         private boolean leadsTo(TypeSymbol d, ClassSymbol c, Set<TypeSymbol> seen) {
             if (d == c) {
                 return true;
@@ -4032,7 +4028,7 @@ public class Check {
                 return false;
             }
             for (Symbol field : d.members().getSymbols(s -> s.kind == VAR && !s.isStatic(), NON_RECURSIVE)) {
-                if (isPrimitiveClass(field.type) && leadsTo(field.type.tsym, c, seen)) {
+                if (field.type.isPrimitiveClass() && leadsTo(field.type.tsym, c, seen)) {
                     return true;
                 }
             }

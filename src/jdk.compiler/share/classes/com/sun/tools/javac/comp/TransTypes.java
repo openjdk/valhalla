@@ -42,6 +42,7 @@ import com.sun.tools.javac.util.List;
 import static com.sun.tools.javac.code.Flags.*;
 import static com.sun.tools.javac.code.Kinds.Kind.*;
 import static com.sun.tools.javac.code.Scope.LookupKind.NON_RECURSIVE;
+import static com.sun.tools.javac.code.TypeTag.BOT;
 import static com.sun.tools.javac.code.TypeTag.CLASS;
 import static com.sun.tools.javac.code.TypeTag.TYPEVAR;
 import static com.sun.tools.javac.code.TypeTag.VOID;
@@ -482,26 +483,43 @@ public class TransTypes extends TreeTranslator {
     }
 
     Type returnType = null;
+
+    // are the values returned by the current method or lambda null-checked?
+    boolean nullCheckedReturns = false;
+
     public void visitMethodDef(JCMethodDecl tree) {
         Type prevRetType = returnType;
+        boolean prevNullCheckedReturns = nullCheckedReturns;
         try {
             returnType = erasure(tree.type).getReturnType();
+            nullCheckedReturns = isNullChecked(tree);
             tree.restype = translate(tree.restype, null);
             tree.typarams = List.nil();
             tree.params = translateVarDefs(tree.params);
             tree.recvparam = translate(tree.recvparam, null);
             tree.thrown = translate(tree.thrown, null);
             tree.body = translate(tree.body, tree.sym.erasure(types).getReturnType());
+            if (tree.body != null) {
+                List<JCStatement> nullChecked = nullCheckedParams(tree.params);
+                if (!nullChecked.isEmpty()) {
+                    tree.body.stats = tree.body.stats.prependList(nullChecked);
+                }
+            }
             tree.type = erasure(tree.type);
             result = tree;
         } finally {
             returnType = prevRetType;
+            nullCheckedReturns = prevNullCheckedReturns;
         }
     }
 
     public void visitVarDef(JCVariableDecl tree) {
+        boolean nullChecked = tree.init != null && isNullChecked(tree) && !isNonNull(tree.init);
         tree.vartype = translate(tree.vartype, null);
         tree.init = translate(tree.init, tree.sym.erasure(types));
+        if (nullChecked) {
+            tree.init = attr.makeNullCheck(tree.init);
+        }
         tree.type = erasure(tree.type);
         result = tree;
     }
@@ -539,10 +557,35 @@ public class TransTypes extends TreeTranslator {
 
     public void visitLambda(JCLambda tree) {
         Type prevRetType = returnType;
+        boolean prevNullCheckedReturns = nullCheckedReturns;
         try {
             returnType = erasure(tree.getDescriptorType(types)).getReturnType();
+            nullCheckedReturns = isNullChecked(tree);
+            boolean nullCheckBody = nullCheckedReturns &&
+                    tree.getBodyKind() == JCLambda.BodyKind.EXPRESSION &&
+                    !isNonNull((JCExpression) tree.body);
             tree.params = translate(tree.params);
             tree.body = translate(tree.body, tree.body.type == null || returnType.hasTag(VOID) ? null : returnType);
+            if (nullCheckBody) {
+                tree.body = attr.makeNullCheck((JCExpression) tree.body);
+            }
+            List<JCStatement> paramNullChecks = tree.wasMethodReference ?
+                    List.nil() :
+                    nullCheckedParams(tree.params);
+            if (paramNullChecks.nonEmpty()) {
+                if (tree.getBodyKind() == JCLambda.BodyKind.STATEMENT) {
+                    JCBlock body = (JCBlock) tree.body;
+                    body.stats = body.stats.prependList(paramNullChecks);
+                } else {
+                    // the checks need a statement body: { checks; return body; } or { checks; body; }
+                    JCExpression expr = (JCExpression) tree.body;
+                    boolean isVoid = returnType.hasTag(VOID) || expr.type.hasTag(VOID);
+                    make.at(expr);
+                    JCStatement stat = isVoid ? make.Exec(expr) : make.Return(expr);
+                    tree.body = make.Block(0, paramNullChecks.append(stat));
+                    tree.canCompleteNormally = isVoid;
+                }
+            }
             if (!tree.type.isIntersection()) {
                 tree.type = erasure(tree.type);
             } else {
@@ -552,6 +595,7 @@ public class TransTypes extends TreeTranslator {
         }
         finally {
             returnType = prevRetType;
+            nullCheckedReturns = prevNullCheckedReturns;
         }
     }
 
@@ -641,12 +685,18 @@ public class TransTypes extends TreeTranslator {
                         types.erasure(env.enclClass.sym.asType()));
     }
 
+    // is the result of this method reference null-checked?
+    boolean needsResultNullCheck(JCMemberReference tree) {
+        return tree.getMode() == ReferenceMode.INVOKE && isNullChecked(tree);
+    }
+
     /**
      * Does this reference need to be converted to a lambda
-     * (i.e. var args need to be expanded or "super" is used)
+     * (i.e. var args need to be expanded, "super" is used, or the result is null-checked)
      */
     boolean needsConversionToLambda(JCMemberReference tree) {
-        return interfaceParameterIsIntersectionOrUnionType(tree) ||
+        return needsResultNullCheck(tree) ||
+                interfaceParameterIsIntersectionOrUnionType(tree) ||
                 tree.hasKind(ReferenceKind.SUPER) ||
                 needsVarArgsConversion(tree) ||
                 isArrayOp(tree) ||
@@ -903,8 +953,13 @@ public class TransTypes extends TreeTranslator {
     }
 
     public void visitReturn(JCReturn tree) {
-        if (!returnType.hasTag(VOID))
+        if (!returnType.hasTag(VOID)) {
+            boolean nullCheck = nullCheckedReturns && !isNonNull(tree.expr);
             tree.expr = translate(tree.expr, returnType);
+            if (nullCheck) {
+                tree.expr = attr.makeNullCheck(tree.expr);
+            }
+        }
         result = tree;
     }
 
@@ -1007,8 +1062,12 @@ public class TransTypes extends TreeTranslator {
     }
 
     public void visitAssign(JCAssign tree) {
+        boolean nullCheck = isNullChecked(tree.lhs) && !isNonNull(tree.rhs);
         tree.lhs = translate(tree.lhs, null);
         tree.rhs = translate(tree.rhs, erasure(tree.lhs.type));
+        if (nullCheck) {
+            tree.rhs = attr.makeNullCheck(tree.rhs);
+        }
         tree.type = erasure(tree.lhs.type);
         result = retype(tree, tree.type, pt);
     }
@@ -1043,6 +1102,8 @@ public class TransTypes extends TreeTranslator {
     }
 
     public void visitTypeCast(JCTypeCast tree) {
+        // a cast to a primitive class type checks its value, like a store to a variable of that type
+        boolean nullCheck = isNullChecked(tree) && !isNonNull(tree.expr);
         tree.clazz = translate(tree.clazz, null);
         Type originalTarget = tree.type;
         tree.type = erasure(tree.type);
@@ -1066,7 +1127,7 @@ public class TransTypes extends TreeTranslator {
                 }
             }
         }
-        result = retype(tree, tree.type, pt);
+        result = retype(nullCheck ? attr.makeNullCheck(tree) : tree, tree.type, pt);
     }
 
     public void visitTypeTest(JCInstanceOf tree) {
@@ -1162,6 +1223,86 @@ public class TransTypes extends TreeTranslator {
 
     private Type erasure(Type t) {
         return types.erasure(t);
+    }
+
+    /** Are the values that go through this tree null-checked? These are the values stored
+     *  into a local variable or parameter (the tree declares or uses it), returned by a
+     *  method, returned by a lambda or method reference whose functional interface method is
+     *  declared to return a primitive class type (not T), or cast.
+     */
+    boolean isNullChecked(JCTree tree) {
+        tree = TreeInfo.skipParens(tree);
+        Type type = switch (tree.getTag()) {
+            case VARDEF, IDENT, SELECT -> {
+                Symbol sym = tree.hasTag(Tag.VARDEF) ? ((JCVariableDecl) tree).sym : TreeInfo.symbol(tree);
+                yield sym != null && sym.kind == VAR && sym.owner.kind != TYP ? sym.type : null;
+            }
+            case METHODDEF -> ((JCMethodDecl) tree).sym.type.getReturnType();
+            case LAMBDA, REFERENCE -> types.findDescriptorSymbol(tree.type.tsym).type.getReturnType();
+            case TYPECAST -> ((JCTypeCast) tree).clazz.type;
+            default -> null;
+        };
+        return type != null && type.isPrimitiveClass();
+    }
+
+    /** Is the value of this (untranslated) expression known to be non-null, even under
+     *  separate compilation? Storing or returning it then needs no null check.
+     */
+    private boolean isNonNull(JCExpression tree) {
+        tree = TreeInfo.skipParens(tree);
+        switch (tree.getTag()) {
+            case NEWCLASS, NEWARRAY, LAMBDA, REFERENCE, NULLCHK:
+                return true;
+            case LITERAL:
+                return !tree.type.hasTag(BOT);
+            case IDENT, SELECT: {
+                Name name = TreeInfo.name(tree);
+                Symbol sym = TreeInfo.symbol(tree);
+                // a pattern binding is stored by TransPatterns, unchecked
+                return name == names._this ||
+                        (isNullChecked(tree) && (sym.flags() & MATCH_BINDING) == 0);
+            }
+            case CONDEXPR: {
+                JCConditional cond = (JCConditional) tree;
+                return isNonNull(cond.truepart) && isNonNull(cond.falsepart);
+            }
+            case ASSIGN: {
+                JCAssign assign = (JCAssign) tree;
+                return isNullChecked(assign.lhs) || isNonNull(assign.rhs);
+            }
+            case TYPECAST: {
+                // a cast to a primitive class type checks its value (visitTypeCast)
+                JCTypeCast cast = (JCTypeCast) tree;
+                return isNullChecked(cast) || isNonNull(cast.expr);
+            }
+            default:
+                return false;
+        }
+    }
+
+    /** Null checks, as statements, of the parameters that have primitive class types.
+     */
+    private List<JCStatement> nullCheckedParams(List<JCVariableDecl> params) {
+        ListBuffer<JCStatement> nullChecks = new ListBuffer<>();
+        for (JCVariableDecl param : params) {
+            if (isNullChecked(param)) {
+                nullChecks.append(nullCheckStat(param));
+            }
+        }
+        return nullChecks.toList();
+    }
+
+    /** A null check, as a statement, of the given variable, positioned at its declaration.
+     */
+    private JCStatement nullCheckStat(JCVariableDecl tree) {
+        int prevPos = make.pos;
+        try {
+            make.at(tree.pos);
+            JCExpression ident = make.Ident(tree.sym).setType(erasure(tree.sym.type));
+            return make.Exec(attr.makeNullCheck(ident));
+        } finally {
+            make.at(prevPos);
+        }
     }
 
 /* ************************************************************************
