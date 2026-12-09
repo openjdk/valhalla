@@ -239,6 +239,10 @@ public abstract class Type extends AnnoConstruct implements TypeMirror, PoolCons
         return false;
     }
 
+    public boolean isPrimitiveClass() {
+        return false;
+    }
+
     // Does this type need to be preloaded in the context of the referring class ??
     public boolean requiresLoadableDescriptors(Symbol referringClass) {
         if (this.tsym == referringClass)
@@ -1195,6 +1199,11 @@ public abstract class Type extends AnnoConstruct implements TypeMirror, PoolCons
         @Override
         public boolean isValueClass() {
             return tsym != null && tsym.isValueClass();
+        }
+
+        @Override
+        public boolean isPrimitiveClass() {
+            return tsym != null && tsym.isPrimitiveClass();
         }
 
         @Override

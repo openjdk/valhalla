@@ -3628,6 +3628,9 @@ public class Lower extends TreeTranslator {
             JCExpression loopvarinit = make.Indexed(make.Ident(arraycache),
                                                     make.Ident(index)).setType(elemtype);
             loopvarinit = transTypes.coerce(attrEnv, loopvarinit, tree.var.type);
+            if (transTypes.isNullChecked(tree.var)) {
+                loopvarinit = attr.makeNullCheck(loopvarinit);
+            }
             JCVariableDecl loopvardef = (JCVariableDecl)make.VarDef(tree.var.mods,
                                                   tree.var.name,
                                                   tree.var.vartype,
@@ -3717,6 +3720,9 @@ public class Lower extends TreeTranslator {
                 vardefinit = make.TypeCast(types.cvarUpperBound(iteratorTarget), vardefinit);
             else
                 vardefinit = transTypes.coerce(attrEnv, vardefinit, tree.var.type);
+            if (transTypes.isNullChecked(tree.var)) {
+                vardefinit = attr.makeNullCheck(vardefinit);
+            }
             JCVariableDecl indexDef = (JCVariableDecl)make.VarDef(tree.var.mods,
                                                   tree.var.name,
                                                   tree.var.vartype,
