@@ -3058,10 +3058,12 @@ public class JavacParser implements Parser {
             }
         }
         if (isValueModifier(true)) {
+            checkSourceLevel(Feature.VALUE_CLASSES);
             dc = token.docComment();
             return List.of(classOrRecordOrInterfaceOrEnumDeclaration(modifiersOpt(), dc));
         }
-        if (isPrimitiveModifier(true)) {
+        if (isPrimitiveModifier(true) && allowPrimitiveClasses) {
+            checkSourceLevel(Feature.PRIMITIVE_CLASSES);
             dc = token.docComment();
             return List.of(classOrRecordOrInterfaceOrEnumDeclaration(modifiersOpt(), dc));
         }
@@ -3686,7 +3688,8 @@ public class JavacParser implements Parser {
                     flag = Flags.VALUE_CLASS;
                     break;
                 }
-                if (isPrimitiveModifier(false)) {
+                if (isPrimitiveModifier(true)) {
+                    checkSourceLevel(Feature.PRIMITIVE_CLASSES);
                     flag = Flags.PRIMITIVE_CLASS;
                     break;
                 }
@@ -5107,19 +5110,21 @@ public class JavacParser implements Parser {
     }
 
     protected boolean isValueModifier(boolean local) {
-        if (token.kind == IDENTIFIER && token.name() == names.value) {
-            if (allowedAfterSealedNonSealedOrValue(1, local)) {
-                checkSourceLevel(Feature.VALUE_CLASSES);
-                return true;
-            }
-        }
-        return false;
+        return isPrimitiveOrValueModifier(names.value, local);
     }
 
     protected boolean isPrimitiveModifier(boolean local) {
-        if (token.kind == IDENTIFIER && token.name() == names.primitive) {
+        return isPrimitiveOrValueModifier(names.primitive, local);
+    }
+
+    protected boolean isPrimitiveOrValueModifier(Name name, boolean local) {
+        if (token.kind == IDENTIFIER && token.name() == name && (name == names.value || name == names.primitive)) {
             if (allowedAfterSealedNonSealedOrValue(1, local)) {
-                checkSourceLevel(Feature.PRIMITIVE_CLASSES);
+                if (name == names.value) {
+                    checkSourceLevel(Feature.VALUE_CLASSES);
+                } else {
+                    checkSourceLevel(Feature.PRIMITIVE_CLASSES);
+                }
                 return true;
             }
         }
@@ -5175,8 +5180,7 @@ public class JavacParser implements Parser {
                     } else if (isNonSealedIdentifier(next, lookahead)) {
                         lookahead += 3;
                     } else if (next.name() == names.sealed ||
-                        next.name() == names.value ||
-                        next.name() == names.primitive) {
+                        next.name() == names.value) {
                         lookahead++;
                     } else {
                         switch (S.token(lookahead + 1).kind) {
