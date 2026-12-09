@@ -75,7 +75,7 @@ public @interface PreviewFeature {
         VALUE_OBJECTS,
         STRUCTURED_CONCURRENCY,
         PRIMITIVE_CLASSES,
-        @JEP(number = 531, title = "Lazy Constants", status = "Third Preview")
+        @JEP(number = 547, title = "Lazy Constants", status = "Fourth Preview")
         LAZY_CONSTANTS,
         /**
          * Indicates a preview API exists to allow access to the environment
