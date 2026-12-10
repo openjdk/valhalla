@@ -3058,12 +3058,10 @@ public class JavacParser implements Parser {
             }
         }
         if (isValueModifier(true)) {
-            checkSourceLevel(Feature.VALUE_CLASSES);
             dc = token.docComment();
             return List.of(classOrRecordOrInterfaceOrEnumDeclaration(modifiersOpt(), dc));
         }
-        if (isPrimitiveModifier(true) && allowPrimitiveClasses) {
-            checkSourceLevel(Feature.PRIMITIVE_CLASSES);
+        if (isPrimitiveModifier(true)) {
             dc = token.docComment();
             return List.of(classOrRecordOrInterfaceOrEnumDeclaration(modifiersOpt(), dc));
         }
@@ -3688,8 +3686,7 @@ public class JavacParser implements Parser {
                     flag = Flags.VALUE_CLASS;
                     break;
                 }
-                if (isPrimitiveModifier(true)) {
-                    checkSourceLevel(Feature.PRIMITIVE_CLASSES);
+                if (isPrimitiveModifier(false)) {
                     flag = Flags.PRIMITIVE_CLASS;
                     break;
                 }
@@ -5180,7 +5177,8 @@ public class JavacParser implements Parser {
                     } else if (isNonSealedIdentifier(next, lookahead)) {
                         lookahead += 3;
                     } else if (next.name() == names.sealed ||
-                        next.name() == names.value) {
+                        next.name() == names.value ||
+                        next.name() == names.primitive) {
                         lookahead++;
                     } else {
                         switch (S.token(lookahead + 1).kind) {
